@@ -1,0 +1,181 @@
+{
+  "variants": {
+    "second pillar rejoin suggestion (cannot occur)": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSecondPillarRejoin": true,
+      "secondPillarRejoinDeadline": "November 30",
+      "anyPillarSuggestion": true
+    },
+    "second pillar start suggestion (cannot occur)": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSecondPillarStart": true,
+      "anyPillarSuggestion": true
+    },
+    "second pillar suggestion": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSecondPillar": true,
+      "anyPillarSuggestion": true
+    },
+    "Second pillar fee comparison": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSecondPillar": true,
+      "hasFeeComparison": true,
+      "secondPillarFeePercent": "0.65",
+      "secondPillarFeeAmount": 130,
+      "tulevaFeeAmount": 56,
+      "secondPillarSavingsAmount": 74,
+      "tulevaFeePercent": "0.28",
+      "secondPillarAssetsAmount": "20,000",
+      "feeComparisonDate": "16.10.2026",
+      "anyPillarSuggestion": true
+    },
+    "payment rate increase suggestion (cannot occur)": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestPaymentRate": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestThirdPillar": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar fees suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestThirdPillar": true,
+      "thirdPillarActive": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar recurring suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestThirdPillarRecurringPayment": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar raise suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestThirdPillarRaise": true,
+      "anyPillarSuggestion": true
+    },
+    "savings fund suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSavingsFund": true,
+      "savingsFundFee": "0.28"
+    },
+    "savings fund recurring suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4",
+      "suggestSavingsFundRecurringPayment": true
+    },
+    "rate raised to 6%": {
+      "FNAME": "Mari",
+      "increased": true,
+      "maxPaymentRate": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "6",
+      "suggestThirdPillar": true,
+      "anyPillarSuggestion": true
+    },
+    "membership suggestion": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "6",
+      "suggestMembership": true
+    },
+    "rate raised, no nudge": {
+      "FNAME": "Mari",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "4"
+    },
+    "rate lowered": {
+      "FNAME": "Jaan",
+      "decreased": true,
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "2"
+    },
+    "rate stays the same": {
+      "FNAME": "Jaan",
+      "paymentRateFulfillmentDate": "01.01.2027",
+      "newPaymentRate": "2"
+    },
+    "no contributions, rate raised to 6%": {
+      "FNAME": "Mari",
+      "increased": true,
+      "maxPaymentRate": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "6",
+      "notContributing": true
+    },
+    "no contributions, may rejoin later": {
+      "FNAME": "Jaan",
+      "decreased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "notContributing": true,
+      "rejoinPossibleFrom": "01.11.2027"
+    },
+    "no contributions, rejoin pending, contributions restart before the new rate": {
+      "FNAME": "Mari",
+      "increased": true,
+      "maxPaymentRate": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "6",
+      "oldPaymentRate": "2",
+      "notContributing": true,
+      "contributionRestartDate": "01.05.2027",
+      "restartsBeforeNewPaymentRate": true,
+      "paymentRateBeforeChange": "2"
+    },
+    "no contributions, rejoin pending, new rate applies from the start": {
+      "FNAME": "Jaan",
+      "decreased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "oldPaymentRate": "6",
+      "notContributing": true,
+      "contributionRestartDate": "01.05.2028",
+      "restartsBeforeNewPaymentRate": false
+    },
+    "no contributions, retirement-age payout": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "oldPaymentRate": "2",
+      "notContributing": true,
+      "contributionsCannotRestart": true
+    }
+  }
+}

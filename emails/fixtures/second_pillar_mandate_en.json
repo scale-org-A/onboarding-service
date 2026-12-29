@@ -1,0 +1,205 @@
+{
+  "variants": {
+    "second pillar rejoin suggestion (cannot occur)": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "suggestSecondPillarRejoin": true,
+      "secondPillarRejoinDeadline": "November 30",
+      "anyPillarSuggestion": true
+    },
+    "second pillar start suggestion (cannot occur)": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "suggestSecondPillarStart": true,
+      "anyPillarSuggestion": true
+    },
+    "fund selection only": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true
+    },
+    "fund transfer only": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true
+    },
+    "fund selection and transfer": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "hasFundSelection": true,
+      "selectedTulevaFund": true
+    },
+    "another manager's fund": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": false
+    },
+    "high fee fund": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": false,
+      "selectedHighFeeFund": true,
+      "selectedFundFee": "1.2"
+    },
+    "Tuleva and a high fee fund together": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "selectedHighFeeFund": true,
+      "selectedFundFee": "1.2"
+    },
+    "conservative fund for a young saver": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "selectedConservativeFund": true
+    },
+    "second pillar suggestion (cannot occur)": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestSecondPillar": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "anyPillarSuggestion": true
+    },
+    "payment rate increase suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestPaymentRate": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestThirdPillar": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar fees suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestThirdPillar": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "thirdPillarActive": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar recurring suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestThirdPillarRecurringPayment": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "anyPillarSuggestion": true
+    },
+    "third pillar raise suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "suggestThirdPillarRaise": true,
+      "selectedTulevaFund": true,
+      "anyPillarSuggestion": true
+    },
+    "savings fund suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestSavingsFund": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "savingsFundFee": "0.28",
+      "selectedTulevaFund": true
+    },
+    "savings fund recurring suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestSavingsFundRecurringPayment": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true
+    },
+    "membership suggestion": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "suggestMembership": true,
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true
+    },
+    "no branch": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true
+    },
+    "no contributions, fund selection only": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "notContributing": true
+    },
+    "no contributions, fund selection and transfer, may rejoin later": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "notContributing": true,
+      "rejoinPossibleFrom": "01.11.2027"
+    },
+    "no contributions, fund transfer only": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "selectedTulevaFund": true,
+      "notContributing": true
+    },
+    "no contributions, rejoin pending, fund selection and transfer": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "notContributing": true,
+      "contributionRestartDate": "01.05.2027"
+    },
+    "no contributions, retirement-age payout, fund selection only": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "notContributing": true,
+      "contributionsCannotRestart": true
+    },
+    "no contributions, retirement-age payout, fund selection and transfer": {
+      "FNAME": "Mari",
+      "transferDate": "04.01.2027",
+      "hasFundTransfer": true,
+      "hasFundSelection": true,
+      "selectedTulevaFund": true,
+      "notContributing": true,
+      "contributionsCannotRestart": true
+    }
+  }
+}

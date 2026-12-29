@@ -1,0 +1,49 @@
+# Personal ID codes approved to appear in this repository. Only codes that
+# identify no real person may be listed: SK ID Solutions' published demo/test
+# identities, and synthetic codes invented for this repo's fixtures that are
+# long public on master. They carry a valid mod-11 check digit because parts
+# of the code base validate it, so the detector cannot tell them apart from
+# real codes on its own.
+#
+# Never add a real person's code. A new fixture should prefer an official SK
+# demo code below, or a code the detector ignores anyway (38888888888); grow
+# this list only when a test genuinely needs a new checksum-valid code.
+# One code per line; anything else is ignored.
+#
+# SK ID Solutions published test identities:
+30303039816
+38001085718
+39901019992
+40404049996
+60001019906
+#
+# Invented fixtures long public in this repo (no official demo code exists
+# for a minor, and the sample user is baked into snapshots repo-wide):
+38812121215
+61506150006
+# The sample Smart-ID / authenticated person fixture used across the test
+# suite since 2017 (AuthenticatedPersonFixture, SmartIdFixture and others).
+38501010002
+
+# Repo-invented admin test fixtures, long public on master (moved between
+# test files by the admin controller split)
+39107050268
+48709090311
+48806046007
+39001109103
+37508295796
+39001010000
+
+# Synthetic checksum test vectors for PersonalCodeValidatorTest: the only
+# codes in this file whose first-round mod-11 sum hits 10, forcing the
+# second weighting round. Invented for mutation coverage of that round;
+# birth dates 2060/2061 lie in the future, so they can identify no one.
+66003229972
+66112229833
+39802077017
+# A second checksum-valid minor beside 61506150006, a repo fixture public on master since
+# July 2026 (EpisServiceIntegrationSpec); needed where two minors are looked up in order.
+61508110000
+# A third checksum-valid minor, a repo fixture public on master (ChildRoleAwareKycIntegrationTest);
+# needed where the automatic guardian lookups tell three minors apart.
+61603140009

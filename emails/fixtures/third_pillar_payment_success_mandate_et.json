@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "sissemakse": {
+      "FNAME": "Mari"
+    },
+    "kingitus": {
+      "FNAME": "Mari",
+      "gift": true,
+      "recipientPersonalCode": "38888888888"
+    }
+  }
+}

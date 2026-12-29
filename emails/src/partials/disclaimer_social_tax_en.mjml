@@ -1,0 +1,5 @@
+<mj-raw>*|IF:suggestSecondPillarStart|*</mj-raw>
+<mj-include path="./disclaimer_social_tax_section_en.mjml" />
+<mj-raw>*|ELSEIF:suggestSecondPillarRejoin|*</mj-raw>
+<mj-include path="./disclaimer_social_tax_section_en.mjml" />
+<mj-raw>*|END:IF|*</mj-raw>

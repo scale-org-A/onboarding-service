@@ -1,0 +1,406 @@
+package ee.tuleva.onboarding.kyb.survey;
+
+import static ee.tuleva.onboarding.event.TrackableEventType.SAVINGS_FUND_ONBOARDING_STATUS_CHANGE;
+import static ee.tuleva.onboarding.kyb.KybCheckType.*;
+import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.SUBMISSION;
+import static ee.tuleva.onboarding.kyb.survey.BlockedReason.NOT_BOARD_MEMBER;
+import static ee.tuleva.onboarding.kyb.survey.BlockedReason.ONBOARDING_PENDING;
+import static ee.tuleva.onboarding.kyb.survey.KybSurveyResponseItem.CompanyIncomeSource.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ee.tuleva.onboarding.ariregister.AddressDetails;
+import ee.tuleva.onboarding.ariregister.CompanyAddress;
+import ee.tuleva.onboarding.ariregister.CompanyDetail;
+import ee.tuleva.onboarding.ariregister.CompanyRelationship;
+import ee.tuleva.onboarding.event.TrackableSystemEvent;
+import ee.tuleva.onboarding.kyb.CompanyRelationships;
+import ee.tuleva.onboarding.kyb.KybCheck;
+import ee.tuleva.onboarding.kyb.LegalEntityScreener;
+import ee.tuleva.onboarding.kyb.LegalEntityScreener.ValidationResult;
+import ee.tuleva.onboarding.kyb.PersonalCode;
+import ee.tuleva.onboarding.kyb.SelfCertification;
+import ee.tuleva.onboarding.kyb.survey.KybSurveyResponseItem.CompanyIncomeSourceItem;
+import ee.tuleva.onboarding.kyb.survey.KybSurveyResponseItem.CompanySourceOfIncome;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+
+@ExtendWith(MockitoExtension.class)
+class KybSurveyServiceTest {
+
+  private static final String REGISTRY_CODE = "12345678";
+  private static final String PERSONAL_CODE = "38501010002";
+
+  @Mock private LegalEntityScreener legalEntityScreener;
+  @Mock private KybSurveyResponseMapper kybSurveyResponseMapper;
+  @Mock private KybSurveyRepository kybSurveyRepository;
+  @Mock private OnboardingGate onboardingGate;
+  @Mock private ApplicationEventPublisher eventPublisher;
+
+  private KybSurveyService service;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new KybSurveyService(
+            legalEntityScreener,
+            kybSurveyResponseMapper,
+            kybSurveyRepository,
+            onboardingGate,
+            eventPublisher);
+  }
+
+  private CompanyDetail sampleDetail() {
+    return sampleDetailBuilder().build();
+  }
+
+  private CompanyDetail.CompanyDetailBuilder sampleDetailBuilder() {
+    return CompanyDetail.builder()
+        .name("Test OÜ")
+        .registryCode(REGISTRY_CODE)
+        .status("R")
+        .legalForm("OÜ")
+        .address(new CompanyAddress("Tallinn", new AddressDetails(null, null, null, null)))
+        .mainActivity("Fondide valitsemine")
+        .naceCode("6630");
+  }
+
+  private static CompanyRelationships registered(List<CompanyRelationship> relationships) {
+    return new CompanyRelationships(relationships, LocalDate.of(2026, 3, 27));
+  }
+
+  private void stubInitialValidation(
+      List<CompanyRelationship> relationships, CompanyDetail detail, List<KybCheck> checks) {
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+    when(legalEntityScreener.validate(
+            REGISTRY_CODE, new PersonalCode(PERSONAL_CODE), null, registered(relationships)))
+        .thenReturn(new ValidationResult(detail, checks));
+  }
+
+  @Test
+  void initialValidation_returnsLegalEntityDataWithFieldErrors() {
+    var detail = sampleDetailBuilder().foundingDate(java.time.LocalDate.of(2020, 1, 15)).build();
+    var relationships = sampleRelationships();
+    stubInitialValidation(
+        relationships,
+        detail,
+        List.of(
+            new KybCheck(COMPANY_ACTIVE, true, Map.of()),
+            new KybCheck(HIGH_RISK_NACE, false, Map.of()),
+            new KybCheck(SOLE_MEMBER_OWNERSHIP, false, Map.of())));
+
+    var result = service.initialValidation(REGISTRY_CODE, PERSONAL_CODE);
+
+    assertThat(result.name().value()).isEqualTo("Test OÜ");
+    assertThat(result.name().errors()).isEmpty();
+    assertThat(result.registryCode().value()).isEqualTo(REGISTRY_CODE);
+    assertThat(result.legalForm().value()).isEqualTo("OÜ");
+    assertThat(result.foundingDate().value()).isEqualTo(java.time.LocalDate.of(2020, 1, 15));
+    assertThat(result.status().value()).isEqualTo(LegalEntityStatus.REGISTERED);
+    assertThat(result.status().errors()).isEmpty();
+    assertThat(result.address().value())
+        .isEqualTo(new LegalEntityAddress("Tallinn", null, null, null, null));
+    assertThat(result.businessActivity().value()).isEqualTo("Fondide valitsemine");
+    assertThat(result.naceCode().value()).isEqualTo("6630");
+    assertThat(result.naceCode().errors())
+        .containsExactly(
+            new ValidationError(
+                "UNSUPPORTED_NACE",
+                "Kahjuks sinu ettevõtte registreeritud tegevusala viitab kõrgema riskiga tegevusele, mis ei vasta meie fondi tingimustele."));
+    assertThat(result.relatedPersons().value()).hasSize(1);
+    assertThat(result.relatedPersons().value().getFirst().name()).isEqualTo("Jaan Tamm");
+    assertThat(result.relatedPersons().errors())
+        .containsExactly(
+            new ValidationError("COMPANY_STRUCTURE", "Ettevõtte omandistruktuur ei ole toetatud"));
+  }
+
+  @Test
+  void initialValidation_throwsWhenPersonIsNotBoardMember() {
+    var relationships =
+        List.of(
+            new CompanyRelationship(
+                "F",
+                "JUHL",
+                "Juhatuse liige",
+                "Jaan",
+                "Tamm",
+                "39901010001",
+                null,
+                null,
+                null,
+                new BigDecimal("100.00"),
+                "Osaluse kaudu",
+                "EST"));
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+
+    assertThatThrownBy(() -> service.initialValidation(REGISTRY_CODE, PERSONAL_CODE))
+        .isInstanceOf(NotBoardMemberException.class);
+  }
+
+  @Test
+  void initialValidation_acceptsManagingDirectorBoardMember() {
+    var relationships =
+        List.of(
+            new CompanyRelationship(
+                "F",
+                "JUHJ",
+                "juhatuse liige (juhataja)",
+                "Jaan",
+                "Tamm",
+                PERSONAL_CODE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "EST"));
+    stubInitialValidation(
+        relationships, sampleDetail(), List.of(new KybCheck(COMPANY_ACTIVE, true, Map.of())));
+
+    var result = service.initialValidation(REGISTRY_CODE, PERSONAL_CODE);
+
+    assertThat(result.registryCode().value()).isEqualTo(REGISTRY_CODE);
+    verify(onboardingGate, never()).auditBlocked(any(), any(), any());
+  }
+
+  @Test
+  void initialValidation_publishesAuditEventWhenChecksFail() {
+    var checks =
+        List.of(
+            new KybCheck(COMPANY_ACTIVE, true, Map.of()),
+            new KybCheck(HIGH_RISK_NACE, false, Map.of("naceCode", "6630")));
+    stubInitialValidation(sampleRelationships(), sampleDetail(), checks);
+
+    service.initialValidation(REGISTRY_CODE, PERSONAL_CODE);
+
+    verify(eventPublisher)
+        .publishEvent(
+            new TrackableSystemEvent(
+                SAVINGS_FUND_ONBOARDING_STATUS_CHANGE, validationFailedAuditData(checks)));
+  }
+
+  @Test
+  void initialValidation_doesNotPublishAuditEventWhenAllChecksPass() {
+    stubInitialValidation(
+        sampleRelationships(),
+        sampleDetail(),
+        List.of(
+            new KybCheck(COMPANY_ACTIVE, true, Map.of()),
+            new KybCheck(SOLE_MEMBER_OWNERSHIP, true, Map.of()),
+            new KybCheck(DATA_CHANGED, false, Map.of("changes", List.of("status changed")))));
+
+    service.initialValidation(REGISTRY_CODE, PERSONAL_CODE);
+
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  @Test
+  void initialValidation_doesNotPublishAuditEventWhenOnlyRiskSignalCheckFails() {
+    stubInitialValidation(
+        sampleRelationships(),
+        sampleDetail(),
+        List.of(
+            new KybCheck(COMPANY_ACTIVE, true, Map.of()),
+            new KybCheck(COMPANY_AGE, false, Map.of("foundingDate", "2026-03-01"))));
+
+    service.initialValidation(REGISTRY_CODE, PERSONAL_CODE);
+
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  @Test
+  void initialValidation_auditsBlockedThroughGateWhenNotBoardMember() {
+    var relationships =
+        List.of(
+            new CompanyRelationship(
+                "F",
+                "JUHL",
+                "Juhatuse liige",
+                "Jaan",
+                "Tamm",
+                "39901010001",
+                null,
+                null,
+                null,
+                new BigDecimal("100.00"),
+                "Osaluse kaudu",
+                "EST"));
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+
+    assertThatThrownBy(() -> service.initialValidation(REGISTRY_CODE, PERSONAL_CODE))
+        .isInstanceOf(NotBoardMemberException.class);
+
+    verify(onboardingGate).auditBlocked(REGISTRY_CODE, PERSONAL_CODE, NOT_BOARD_MEMBER);
+  }
+
+  @Test
+  void submit_runsScreeningWithSelfCertification() {
+    var selfCert = new SelfCertification(true, true, true);
+    var surveyResponse = sampleSurveyResponse();
+    when(kybSurveyResponseMapper.extractSelfCertification(surveyResponse)).thenReturn(selfCert);
+    var relationships = sampleRelationships();
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+    when(kybSurveyRepository.save(any(KybSurvey.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    service.submit(1L, PERSONAL_CODE, REGISTRY_CODE, surveyResponse);
+
+    verify(kybSurveyRepository).save(any(KybSurvey.class));
+    verify(legalEntityScreener)
+        .screen(
+            REGISTRY_CODE,
+            new PersonalCode(PERSONAL_CODE),
+            selfCert,
+            registered(relationships),
+            SUBMISSION);
+  }
+
+  @Test
+  void submit_throwsWhenPersonIsNotBoardMember() {
+    var surveyResponse = sampleSurveyResponse();
+    var relationships =
+        List.of(
+            new CompanyRelationship(
+                "F",
+                "JUHL",
+                "Juhatuse liige",
+                "Jaan",
+                "Tamm",
+                "39901010001",
+                null,
+                null,
+                null,
+                new BigDecimal("100.00"),
+                "Osaluse kaudu",
+                "EST"));
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+
+    assertThatThrownBy(() -> service.submit(1L, PERSONAL_CODE, REGISTRY_CODE, surveyResponse))
+        .isInstanceOf(NotBoardMemberException.class);
+
+    verify(kybSurveyRepository, never()).save(any(KybSurvey.class));
+  }
+
+  @Test
+  void submit_doesNotSaveOrScreenWhenOnboardingIsBlocked() {
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(sampleRelationships()));
+    willThrow(new OnboardingNotAllowedException(REGISTRY_CODE, ONBOARDING_PENDING))
+        .given(onboardingGate)
+        .verifyOnboardingAllowed(REGISTRY_CODE, PERSONAL_CODE);
+
+    assertThatThrownBy(
+            () -> service.submit(1L, PERSONAL_CODE, REGISTRY_CODE, sampleSurveyResponse()))
+        .isInstanceOf(OnboardingNotAllowedException.class);
+
+    verify(kybSurveyRepository, never()).save(any(KybSurvey.class));
+    verify(legalEntityScreener, never()).screen(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void submit_auditsBlockedThroughGateWhenNotBoardMember() {
+    var surveyResponse = sampleSurveyResponse();
+    var relationships =
+        List.of(
+            new CompanyRelationship(
+                "F",
+                "JUHL",
+                "Juhatuse liige",
+                "Jaan",
+                "Tamm",
+                "39901010001",
+                null,
+                null,
+                null,
+                new BigDecimal("100.00"),
+                "Osaluse kaudu",
+                "EST"));
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(relationships));
+
+    assertThatThrownBy(() -> service.submit(1L, PERSONAL_CODE, REGISTRY_CODE, surveyResponse))
+        .isInstanceOf(NotBoardMemberException.class);
+
+    verify(onboardingGate).auditBlocked(REGISTRY_CODE, PERSONAL_CODE, NOT_BOARD_MEMBER);
+  }
+
+  @Test
+  void submit_doesNotPublishAuditEventOnSuccessfulSubmission() {
+    var selfCert = new SelfCertification(true, true, true);
+    var surveyResponse = sampleSurveyResponse();
+    when(kybSurveyResponseMapper.extractSelfCertification(surveyResponse)).thenReturn(selfCert);
+    when(legalEntityScreener.fetchRelationships(REGISTRY_CODE))
+        .thenReturn(registered(sampleRelationships()));
+    when(kybSurveyRepository.save(any(KybSurvey.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    service.submit(1L, PERSONAL_CODE, REGISTRY_CODE, surveyResponse);
+
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  private static Map<String, Object> validationFailedAuditData(List<KybCheck> checks) {
+    var data = new java.util.LinkedHashMap<String, Object>();
+    data.put("partyType", "LEGAL_ENTITY");
+    data.put("registryCode", REGISTRY_CODE);
+    data.put("personalCode", PERSONAL_CODE);
+    data.put("outcome", "VALIDATION_FAILED");
+    data.put(
+        "checks",
+        checks.stream()
+            .map(
+                c ->
+                    Map.of(
+                        "type", c.type().name(),
+                        "success", c.success(),
+                        "metadata", c.metadata()))
+            .toList());
+    return data;
+  }
+
+  private KybSurveyResponse sampleSurveyResponse() {
+    return new KybSurveyResponse(
+        List.of(
+            new CompanySourceOfIncome(
+                List.of(
+                    new CompanyIncomeSourceItem.Option(ONLY_ACTIVE_IN_ESTONIA),
+                    new CompanyIncomeSourceItem.Option(
+                        NOT_SANCTIONED_NOT_PROFITING_FROM_SANCTIONED_COUNTRIES),
+                    new CompanyIncomeSourceItem.Option(NOT_IN_CRYPTO)))));
+  }
+
+  private List<CompanyRelationship> sampleRelationships() {
+    return List.of(
+        new CompanyRelationship(
+            "F",
+            "JUHL",
+            "Juhatuse liige",
+            "Jaan",
+            "Tamm",
+            PERSONAL_CODE,
+            null,
+            null,
+            null,
+            new BigDecimal("100.00"),
+            "Osaluse kaudu",
+            "EST"));
+  }
+}

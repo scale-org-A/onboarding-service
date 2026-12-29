@@ -1,0 +1,55 @@
+#!/bin/bash
+
+echo "🔍 Running tests and verifying coverage..."
+
+spinner() {
+    local pid=$1
+    local delay=0.1
+    local spinstr='|/-\'
+    echo -n " "
+    while [ "$(ps a | awk '{print $1}' | grep $pid)" ]; do
+        local temp=${spinstr#?}
+        printf " [%c]  " "$spinstr"
+        local spinstr=$temp${spinstr%"$temp"}
+        sleep $delay
+        printf "\b\b\b\b\b\b"
+    done
+    printf "    \b\b\b\b"
+}
+
+#echo "📦 Stashing uncommitted changes..."
+#git stash -q --keep-index || true
+
+echo "🕵️ Checking for personal data..."
+# The allowlists come from the index, not the working tree, so only a STAGED
+# allowlist entry can exempt a staged IBAN or ID code.
+PII_IBAN_ALLOW_SOURCE=$(git show :.githooks/pii-iban-allow 2>/dev/null || true)
+PII_IDCODE_ALLOW_SOURCE=$(git show :.githooks/pii-idcode-allow 2>/dev/null || true)
+export PII_IBAN_ALLOW_SOURCE PII_IDCODE_ALLOW_SOURCE
+# None of the user's diff settings may reshape the patch the scan reads, and a
+# patch that cannot be produced stops the commit rather than scanning nothing.
+STAGED=$(mktemp)
+trap 'rm -f "$STAGED"' EXIT
+if ! "$(dirname "${BASH_SOURCE[0]}")/scan-patch" staged >"$STAGED"; then
+    echo "🛑 Commit aborted: could not compute what this commit adds."
+    exit 1
+fi
+if ! "$(dirname "${BASH_SOURCE[0]}")/pii-scan" <"$STAGED"; then
+    exit 1
+fi
+echo "✅ No personal data found."
+
+# Advisory, for the same reason it is advisory at pre-push: git has a single
+# --no-verify for the whole hook, so a formatting complaint that stopped the
+# commit would also be a reason to switch off the pii-scan above it, and on a
+# public repository that scan is the one whose miss cannot be undone afterwards.
+# Formatting is caught by ./gradlew build in CI; publication is not.
+echo "✨ Checking Spotless formatting..."
+if ! ./gradlew spotlessCheck --no-daemon --quiet; then
+    echo "⚠️  Spotless formatting check failed — not blocking the commit."
+    echo "   Run './gradlew spotlessApply' before pushing; CI runs it as part of ./gradlew build."
+else
+    echo "✅ Spotless formatting check passed."
+fi
+
+exit 0

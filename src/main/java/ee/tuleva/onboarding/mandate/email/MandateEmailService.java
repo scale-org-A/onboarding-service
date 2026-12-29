@@ -1,0 +1,248 @@
+package ee.tuleva.onboarding.mandate.email;
+
+import static ee.tuleva.onboarding.mandate.EmailVariablesAttachments.*;
+import static java.time.format.DateTimeFormatter.ofPattern;
+import static java.time.temporal.ChronoUnit.HOURS;
+import static java.util.Objects.requireNonNull;
+
+import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
+import ee.tuleva.onboarding.auth.principal.AuthenticationHolder;
+import ee.tuleva.onboarding.auth.principal.Person;
+import ee.tuleva.onboarding.deadline.MandateDeadlines;
+import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
+import ee.tuleva.onboarding.fund.Fund;
+import ee.tuleva.onboarding.fund.FundRepository;
+import ee.tuleva.onboarding.mandate.FundTransferExchange;
+import ee.tuleva.onboarding.mandate.Mandate;
+import ee.tuleva.onboarding.mandate.batch.MandateBatch;
+import ee.tuleva.onboarding.notification.email.EmailPersistenceService;
+import ee.tuleva.onboarding.notification.email.EmailService;
+import ee.tuleva.onboarding.notification.email.EmailType;
+import ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler;
+import ee.tuleva.onboarding.nudge.FundFees;
+import ee.tuleva.onboarding.nudge.NudgeDecision;
+import ee.tuleva.onboarding.nudge.NudgeKey;
+import ee.tuleva.onboarding.paymentrate.SecondPillarPaymentRateService;
+import ee.tuleva.onboarding.user.User;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+@Service
+@Slf4j
+@RequiredArgsConstructor
+public class MandateEmailService {
+
+  private final EmailService emailService;
+  private final EmailPersistenceService emailPersistenceService;
+  private final Clock clock;
+  private final FundRepository fundRepository;
+  private final MandateDeadlinesService mandateDeadlinesService;
+  private final SecondPillarPaymentRateService secondPillarPaymentRateService;
+  private final AuthenticationHolder authenticationHolder;
+  private final SecondPillarLetterScheduler secondPillarLetter;
+  private final SecondPillarContributionMergeVars contributionMergeVars;
+
+  public void sendMandate(User user, Mandate mandate, NudgeDecision decision, Locale locale) {
+    if (emailPersistenceService.hasEmailsForMandate(mandate.getIdOrThrow())) {
+      log.warn("Skipping mandate (id={}) email as email already present", mandate.getId());
+      return;
+    }
+
+    switch (mandate.getPillar()) {
+      case 2 -> sendSecondPillarEmail(user, mandate, decision, locale);
+      case 3 -> {
+        scheduleThirdPillarPaymentReminderEmail(user, mandate, locale);
+        if (decision.key() == NudgeKey.SECOND_PILLAR_TRANSFER) {
+          secondPillarLetter.schedule(user, locale);
+        }
+      }
+      default -> throw new IllegalArgumentException("Unknown pillar: " + mandate.getPillar());
+    }
+  }
+
+  private void sendSecondPillarEmail(
+      User user, Mandate mandate, NudgeDecision decision, Locale locale) {
+    EmailType emailType = MandateEmailType.emailTypeFor(mandate);
+    String templateName = emailType.getTemplateName(locale);
+    MandrillMessage mandrillMessage =
+        emailService.newMandrillMessage(
+            user.getEmail(),
+            templateName,
+            getMergeVars(user, mandate, emailType, decision, locale),
+            decision.emailTags("mandate", "pillar_2"),
+            getAttachments(user, mandate));
+    emailService
+        .send(mandrillMessage, templateName)
+        .ifPresent(
+            response ->
+                emailPersistenceService.saveWithMandate(
+                    user,
+                    response.getId(),
+                    emailType,
+                    response.getStatus(),
+                    mandate.getIdOrThrow(),
+                    decision.emailTag()));
+  }
+
+  private Map<String, Object> getMergeVars(
+      User user, Mandate mandate, EmailType emailType, NudgeDecision decision, Locale locale) {
+    var mergeVars = new HashMap<String, Object>();
+    mergeVars.putAll(getNameMergeVars(user));
+
+    DateTimeFormatter dateTimeFormatter = ofPattern("dd.MM.yyyy");
+    if (mandate.isPaymentRateApplication()) {
+      final var paymentRates =
+          secondPillarPaymentRateService.getPaymentRates(
+              authenticationHolder.getAuthenticatedPerson());
+
+      int newPaymentRate =
+          paymentRates
+              .getPending()
+              .orElseThrow(
+                  () ->
+                      new NoSuchElementException(
+                          "No second pillar pending payment rate to send an email with"));
+      mergeVars.put("newPaymentRate", newPaymentRate);
+      mergeVars.put("oldPaymentRate", paymentRates.getCurrent());
+      mergeVars.put("decreased", paymentRates.hasPendingDecrease());
+      mergeVars.put("increased", paymentRates.hasPendingRaise());
+      mergeVars.put("maxPaymentRate", isMaxPaymentRate(newPaymentRate));
+
+      LocalDate paymentRateFulfillmentDate =
+          mandateDeadlinesService.getDeadlines().getPaymentRateFulfillmentDate();
+      mergeVars.put(
+          "paymentRateFulfillmentDate", paymentRateFulfillmentDate.format(dateTimeFormatter));
+      mergeVars.putAll(contributionMergeVars.of(user, paymentRates, paymentRateFulfillmentDate));
+    } else {
+      MandateDeadlines deadlines =
+          mandateDeadlinesService.getDeadlines(
+              requireNonNull(
+                  mandate.getCreatedDate(),
+                  "Mandate createdDate missing: mandateId=" + mandate.getId()));
+      mergeVars.put(
+          "transferDate", deadlines.getTransferMandateFulfillmentDate().format(dateTimeFormatter));
+      mergeVars.put("hasFundSelection", mandate.getFutureContributionFundIsin().isPresent());
+      mergeVars.put("hasFundTransfer", !mandate.getFundTransferExchangesBySourceIsin().isEmpty());
+      mergeVars.putAll(selectedFundMergeVars(user, mandate, locale));
+    }
+
+    if (mandate.isTransferCancellation()) {
+      List<FundTransferExchange> fundTransferExchanges =
+          requireNonNull(
+              mandate.getFundTransferExchanges(),
+              "Missing fund transfer exchanges for cancellation: mandateId=" + mandate.getId());
+      String sourceFundIsin = fundTransferExchanges.get(0).getSourceFundIsin();
+      Fund sourceFund =
+          requireNonNull(
+              fundRepository.findByIsin(sourceFundIsin), "Fund not found: isin=" + sourceFundIsin);
+      mergeVars.put("sourceFundName", sourceFund.getName(locale));
+    }
+
+    if (emailType == EmailType.SECOND_PILLAR_MANDATE) {
+      mergeVars.putAll(contributionMergeVars.of(user));
+    }
+
+    mergeVars.putAll(decision.mergeVars(locale));
+    return mergeVars;
+  }
+
+  private Map<String, Object> selectedFundMergeVars(User user, Mandate mandate, Locale locale) {
+    List<Fund> selectedFunds =
+        Stream.concat(
+                mandate.getFutureContributionFundIsin().stream(),
+                mandate.getFundTransferExchangesBySourceIsin().values().stream()
+                    .flatMap(List::stream)
+                    .map(FundTransferExchange::getTargetFundIsin))
+            .filter(Objects::nonNull)
+            .distinct()
+            .map(fundRepository::findByIsin)
+            .filter(Objects::nonNull)
+            .toList();
+    boolean selectedTulevaFund = selectedFunds.stream().anyMatch(Fund::isOwnFund);
+    var mergeVars = new HashMap<String, Object>();
+    mergeVars.put("selectedTulevaFund", selectedTulevaFund);
+    boolean youngInLowRiskFund =
+        user.getAge() < 55 && selectedFunds.stream().anyMatch(Fund::isLowRisk);
+    mergeVars.put("selectedConservativeFund", youngInLowRiskFund);
+    BigDecimal highestFee =
+        selectedFunds.stream()
+            .filter(fund -> !fund.isOwnFund())
+            .map(Fund::getOngoingChargesFigure)
+            .filter(Objects::nonNull)
+            .max(BigDecimal::compareTo)
+            .orElse(BigDecimal.ZERO);
+    boolean selectedHighFeeFund = FundFees.isHigh(highestFee);
+    mergeVars.put("selectedHighFeeFund", selectedHighFeeFund);
+    if (selectedHighFeeFund) {
+      String fee =
+          highestFee.multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString();
+      mergeVars.put(
+          "selectedFundFee", "et".equals(locale.getLanguage()) ? fee.replace('.', ',') : fee);
+    }
+    return mergeVars;
+  }
+
+  private Map<String, Object> getThirdPillarReminderMergeVars(User user, Mandate mandate) {
+    var mergeVars = new HashMap<String, Object>(getNameMergeVars(user));
+    mergeVars.put("hasFundTransfer", !mandate.getFundTransferExchangesBySourceIsin().isEmpty());
+    return mergeVars;
+  }
+
+  private void scheduleThirdPillarPaymentReminderEmail(User user, Mandate mandate, Locale locale) {
+    Instant sendAt = Instant.now(clock).plus(1, HOURS);
+    EmailType emailType = MandateEmailType.emailTypeFor(mandate);
+    String templateName = emailType.getTemplateName(locale);
+
+    if (hasEmailsToday(user, emailType, mandate)) {
+      log.info(
+          "Already has email today: personalCode={}, emailType={}, mandateId={}",
+          user.getPersonalCode(),
+          emailType,
+          mandate.getId());
+      return;
+    }
+
+    MandrillMessage message =
+        emailService.newMandrillMessage(
+            user.getEmail(),
+            templateName,
+            getThirdPillarReminderMergeVars(user, mandate),
+            List.of("pillar_3.1", "reminder"),
+            getAttachments(user, mandate));
+
+    emailService
+        .send(message, templateName, sendAt)
+        .ifPresent(
+            response ->
+                emailPersistenceService.saveWithMandate(
+                    user,
+                    response.getId(),
+                    EmailType.THIRD_PILLAR_PAYMENT_REMINDER_MANDATE,
+                    response.getStatus(),
+                    mandate.getIdOrThrow()));
+  }
+
+  boolean isMaxPaymentRate(Integer newRate) {
+    return newRate == 6;
+  }
+
+  private boolean hasEmailsToday(Person person, EmailType emailType, Mandate mandate) {
+    MandateBatch mandateBatch = mandate.getMandateBatch();
+    if (mandateBatch != null) {
+      Long mandateBatchId =
+          requireNonNull(
+              mandateBatch.getId(),
+              "Mandate batch is not yet persisted: mandateBatch=" + mandateBatch);
+      return emailPersistenceService.hasMandateBatchEmailsToday(person, emailType, mandateBatchId);
+    }
+    return emailPersistenceService.hasMandateEmailsToday(person, emailType, mandate.getIdOrThrow());
+  }
+}

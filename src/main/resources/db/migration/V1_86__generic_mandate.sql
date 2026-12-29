@@ -1,0 +1,6 @@
+ALTER TABLE mandate
+  ADD COLUMN IF NOT EXISTS details jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+
+ALTER TABLE mandate
+  ADD COLUMN IF NOT EXISTS mandate_type VARCHAR(255) DEFAULT 'UNKNOWN';

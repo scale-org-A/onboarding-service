@@ -1,0 +1,71 @@
+package ee.tuleva.onboarding.investment.report.publishing;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+class FundReportMappingTest {
+
+  @Test
+  void forFundReturnsCorrectMapping() {
+    assertThat(FundReportMapping.forFund(TulevaFund.TUK75)).isEqualTo(FundReportMapping.TUK75);
+    assertThat(FundReportMapping.forFund(TulevaFund.TKF100)).isEqualTo(FundReportMapping.TKF100);
+  }
+
+  @Test
+  void allReturnsFourMappings() {
+    assertThat(FundReportMapping.all()).hasSize(4);
+  }
+
+  @Test
+  void pageSlugsPointAtThePagesThatCarryTheAcfReportField() {
+    assertThat(FundReportMapping.all())
+        .extracting(FundReportMapping::pageSlug)
+        .containsExactly(
+            "tuleva-maailma-aktsiate-pensionifond",
+            "tuleva-maailma-volakirjade-pensionifond",
+            "tuleva-iii-samba-pensionifond",
+            "tuleva-taiendav-kogumisfond-dokumendid");
+  }
+
+  @Test
+  void everyPensionFundHasAFundPageForItsReport() {
+    assertThat(
+            Stream.of(TulevaFund.getPillar2Funds(), TulevaFund.getPillar3Funds())
+                .flatMap(List::stream))
+        .isNotEmpty()
+        .allSatisfy(fund -> assertThat(FundReportMapping.forFund(fund).pageSlug()).isNotBlank());
+  }
+
+  @Test
+  void estonianMonthReturnsCorrectNames() {
+    assertThat(FundReportMapping.estonianMonth(1)).isEqualTo("jaanuar");
+    assertThat(FundReportMapping.estonianMonth(3)).isEqualTo("märts");
+    assertThat(FundReportMapping.estonianMonth(12)).isEqualTo("detsember");
+  }
+
+  @Test
+  void buildPdfFilenameFormatsCorrectly() {
+    var filename = FundReportMapping.TUK75.buildPdfFilename(YearMonth.of(2026, 3));
+    assertThat(filename)
+        .isEqualTo("Tuleva Maailma Aktsiate Pensionifondi investeeringute aruanne 2026-03.pdf");
+  }
+
+  @Test
+  void buildPdfFilenameFormatsSingleDigitMonth() {
+    var filename = FundReportMapping.TUK00.buildPdfFilename(YearMonth.of(2026, 1));
+    assertThat(filename).contains("2026-01.pdf");
+  }
+
+  @Test
+  void fundAccessorsReturnCorrectValues() {
+    assertThat(FundReportMapping.TUK75.fund()).isEqualTo(TulevaFund.TUK75);
+    assertThat(FundReportMapping.TUK75.titleGenitive())
+        .isEqualTo("Tuleva Maailma Aktsiate Pensionifondi");
+    assertThat(FundReportMapping.TUK75.sectionHeading()).isEqualTo("Aktsiafondid");
+  }
+}

@@ -1,0 +1,41 @@
+package ee.tuleva.onboarding.notification.email.firstpayment;
+
+import ee.tuleva.onboarding.auth.principal.Person;
+import ee.tuleva.onboarding.user.Emailable;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+public record FirstThirdPillarPayment(
+    String personalCode,
+    String firstName,
+    String lastName,
+    String email,
+    String languagePreference,
+    BigDecimal amount,
+    LocalDate firstPaymentDate)
+    implements Person, Emailable {
+
+  @Override
+  public String getPersonalCode() {
+    return personalCode;
+  }
+
+  @Override
+  public String getFirstName() {
+    return firstName;
+  }
+
+  @Override
+  public String getLastName() {
+    return lastName;
+  }
+
+  @Override
+  public String getEmail() {
+    return email;
+  }
+
+  public String emailLanguage() {
+    return "ENG".equalsIgnoreCase(languagePreference) ? "en" : "et";
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "own payment": {
+      "FNAME": "Mari"
+    },
+    "gift": {
+      "FNAME": "Mari",
+      "gift": true,
+      "recipientPersonalCode": "38888888888"
+    }
+  }
+}

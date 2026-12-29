@@ -1,0 +1,338 @@
+package ee.tuleva.onboarding.investment.fees.ocf;
+
+import static ee.tuleva.onboarding.investment.fees.FeeType.DEPOT;
+import static ee.tuleva.onboarding.investment.fees.FeeType.MANAGEMENT;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.DEPOT_FEE_RATE_MISSING;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.MANAGEMENT_FEE_RATE_MISSING;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.NAV_HAS_NO_POSITIVE_AUM;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.NO_PUBLISHED_NAV_CALCULATION;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.TRANSACTION_COSTS_WITHOUT_AVERAGE_AUM;
+import static java.math.BigDecimal.ZERO;
+import static java.math.RoundingMode.HALF_UP;
+import static java.util.Arrays.stream;
+import static java.util.Objects.requireNonNullElse;
+
+import ee.tuleva.onboarding.investment.fees.DepotRateResolver;
+import ee.tuleva.onboarding.investment.fees.FeeChargedToFundPolicy;
+import ee.tuleva.onboarding.investment.fees.FeeRateRepository;
+import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Computed;
+import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Failed;
+import ee.tuleva.onboarding.investment.fees.rate.InstrumentOcfService;
+import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
+import ee.tuleva.onboarding.savings.FundNavQueryService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class OcfCalculationService {
+
+  static final int SCALE = 8;
+  private static final RebateBasis REBATE_BASIS = RebateBasis.NET;
+  private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
+
+  private final FeeRateRepository feeRateRepository;
+  private final FeeChargedToFundPolicy feeChargedToFundPolicy;
+  private final DepotRateResolver depotRateResolver;
+  private final InstrumentOcfService instrumentOcfService;
+  private final TransactionExecutionRepository transactionExecutionRepository;
+  private final HistoricalTransactionFeeRepository historicalTransactionFeeRepository;
+  private final OcfSnapshotRepository ocfSnapshotRepository;
+  private final FundNavQueryService fundNavQueryService;
+  private final OcfJson ocfJson;
+  private final OcfNotifier ocfNotifier;
+  private final MonthEndNavCheck monthEndNavCheck;
+  private final UnderlyingWeights underlyingWeights;
+  private final KidComparisons kidComparisons;
+  private final UnderlyingFeeCapCheck underlyingFeeCapCheck;
+  private final BankChargesCalculator bankChargesCalculator;
+
+  public OcfSnapshot calculateOcf(TulevaFund fund, YearMonth month) {
+    return compute(fund, month).snapshot();
+  }
+
+  private Computed compute(TulevaFund fund, YearMonth month) {
+    var monthEnd = month.atEndOfMonth();
+
+    var mgmt = getManagementFee(fund, monthEnd);
+    var depot = getDepotFee(fund, monthEnd);
+    var underlying = getUnderlyingFundCost(fund, monthEnd);
+    var txn = getTransactionCost(fund, monthEnd);
+    var bank = bankChargesCalculator.costOver(fund, txn);
+    var totalOcf =
+        mgmt.rate().add(depot.rate()).add(underlying.rate()).add(txn.rate()).add(bank.rate());
+
+    var gaps = gaps(mgmt, depot, underlying, txn, bank);
+    var snapshot =
+        OcfSnapshot.computed(
+            fund.getCode(),
+            month.atDay(1),
+            mgmt.rate(),
+            depot.rate(),
+            underlying.grossRate(),
+            underlying.rate(),
+            REBATE_BASIS,
+            txn.rate(),
+            bank.rate(),
+            totalOcf,
+            gaps.isEmpty(),
+            ocfJson.checks(gaps),
+            audit(mgmt, depot, underlying, txn, bank));
+
+    ocfSnapshotRepository.save(snapshot, underlying.holdings());
+
+    log.info(
+        "OCF calculated: fund={}, month={}, mgmt={}, depot={}, underlying={}, txn={}, bank={},"
+            + " total={}, complete={}, gaps={}",
+        fund.getCode(),
+        month,
+        mgmt.rate(),
+        depot.rate(),
+        underlying.rate(),
+        txn.rate(),
+        bank.rate(),
+        totalOcf,
+        gaps.isEmpty(),
+        gaps);
+
+    return new Computed(
+        fund,
+        month,
+        snapshot,
+        gaps,
+        underlying.holdings(),
+        kidComparisons.atTheMonthEndOf(fund, snapshot));
+  }
+
+  public void calculateForAllFunds(YearMonth month) {
+    var outcomes = computeAllFunds(month);
+    underlyingFeeCapCheck.check(month, outcomes);
+    ocfNotifier.notifyRun(
+        month, outcomes, instrumentOcfService.dailyRatesFor(month).ratesAppliedDuringTheMonth());
+  }
+
+  public void backfillMonths(int monthsBack, Clock clock) {
+    var now = YearMonth.now(clock);
+    var outcomes =
+        IntStream.rangeClosed(1, monthsBack)
+            .mapToObj(now::minusMonths)
+            .flatMap(month -> computeAllFunds(month).stream())
+            .toList();
+    ocfNotifier.notifyBackfill(monthsBack, outcomes);
+  }
+
+  private List<OcfRunOutcome> computeAllFunds(YearMonth month) {
+    return stream(TulevaFund.values()).map(fund -> computeFund(fund, month)).toList();
+  }
+
+  private OcfRunOutcome computeFund(TulevaFund fund, YearMonth month) {
+    try {
+      return compute(fund, month);
+    } catch (Exception e) {
+      log.error("OCF calculation failed: fund={}, month={}", fund.getCode(), month, e);
+      return new Failed(
+          fund, month, requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()));
+    }
+  }
+
+  private static List<OcfGap> gaps(
+      ManagementFee mgmt,
+      DepotFee depot,
+      UnderlyingFundCost underlying,
+      TransactionCost txn,
+      BankChargesCost bank) {
+    var gaps = new ArrayList<OcfGap>();
+    if (mgmt.rateId() == null) {
+      gaps.add(MANAGEMENT_FEE_RATE_MISSING);
+    }
+    if (depot.chargedToFund() && depot.rate().signum() == 0) {
+      gaps.add(DEPOT_FEE_RATE_MISSING);
+    }
+    gaps.addAll(underlying.gaps());
+    gaps.addAll(txn.gaps());
+    gaps.addAll(bank.gaps());
+    return List.copyOf(gaps);
+  }
+
+  private OcfAudit audit(
+      ManagementFee mgmt,
+      DepotFee depot,
+      UnderlyingFundCost underlying,
+      TransactionCost txn,
+      BankChargesCost bank) {
+    return new OcfAudit(
+        underlying.navDate(),
+        underlying.navCalculationId(),
+        underlying.assetsUnderManagement(),
+        mgmt.rateId(),
+        depot.chargedToFund(),
+        depot.tierAnchorDate(),
+        depot.tierBasis(),
+        txn.windowStart(),
+        txn.windowEnd(),
+        txn.fees(),
+        txn.averageAum(),
+        ocfJson.navDates(txn.navDates()),
+        underlying.weightBasis(),
+        underlying.investedRatioMonthEnd(),
+        underlying.investedRatioMonthAverage(),
+        bank.windowStart(),
+        bank.bankFees(),
+        bank.overdraftInterest());
+  }
+
+  ManagementFee getManagementFee(TulevaFund fund, LocalDate asOf) {
+    return feeRateRepository
+        .findValidRate(fund, MANAGEMENT, asOf)
+        .map(rate -> new ManagementFee(rate.annualRate(), rate.id()))
+        .orElseGet(
+            () -> {
+              log.warn(
+                  "No management fee rate, it resolves to zero: fund={}, asOf={}",
+                  fund.getCode(),
+                  asOf);
+              return new ManagementFee(ZERO, null);
+            });
+  }
+
+  DepotFee getDepotFee(TulevaFund fund, LocalDate asOf) {
+    if (!feeChargedToFundPolicy.chargedToFund(fund, DEPOT, asOf)) {
+      return new DepotFee(ZERO, false, null, null);
+    }
+    var rate = depotRateResolver.resolveRate(fund, asOf);
+    return new DepotFee(rate.annualRate(), true, rate.tierAnchorDate(), rate.tierBasis());
+  }
+
+  UnderlyingFundCost getUnderlyingFundCost(TulevaFund fund, LocalDate monthEnd) {
+    var rates = instrumentOcfService.dailyRatesFor(YearMonth.from(monthEnd));
+    var navDate =
+        fundNavQueryService
+            .findLatestPublishedNavDateOnOrBefore(fund.getCode(), monthEnd)
+            .orElse(null);
+    var calculation =
+        navDate == null
+            ? null
+            : fundNavQueryService.findPublishedCalculation(fund.getCode(), navDate).orElse(null);
+    if (navDate == null || calculation == null) {
+      log.warn(
+          "No published NAV calculation, underlying fund cost resolves to zero: fund={}, monthEnd={}",
+          fund.getCode(),
+          monthEnd);
+      return UnderlyingFundCost.notWeighed(
+          navDate, null, null, List.of(NO_PUBLISHED_NAV_CALCULATION));
+    }
+    var aum = calculation.assetsUnderManagement();
+    if (aum.signum() <= 0) {
+      log.warn(
+          "Published NAV has no positive AUM, underlying fund cost resolves to zero: fund={},"
+              + " monthEnd={}, aum={}",
+          fund.getCode(),
+          monthEnd,
+          aum);
+      return UnderlyingFundCost.notWeighed(
+          navDate, calculation.id(), aum, List.of(NAV_HAS_NO_POSITIVE_AUM));
+    }
+    var weights = underlyingWeights.of(fund, YearMonth.from(monthEnd), calculation);
+    var unrated = weights.unratedIsins(rates);
+    if (!unrated.isEmpty()) {
+      throw new MissingInstrumentRateException(fund, monthEnd, unrated);
+    }
+    return UnderlyingFundCost.weighed(
+        navDate, calculation, monthEndNavCheck.gapsOf(fund, monthEnd, navDate), weights, rates);
+  }
+
+  TransactionCost getTransactionCost(TulevaFund fund, LocalDate monthEnd) {
+    var periodStart = laterOf(fund.getInceptionDate(), AnnualisedRate.trailingYearStart(monthEnd));
+    if (periodStart.isAfter(monthEnd)) {
+      return new TransactionCostWindow(periodStart, monthEnd, ZERO, ZERO, List.of())
+          .at(ZERO, List.of());
+    }
+    var txnCosts =
+        settlementFeesInTheRegistry(fund, periodStart, monthEnd)
+            .add(historicalTransactionFeeRepository.sumForFundBetween(fund, periodStart, monthEnd));
+    var navDates =
+        fundNavQueryService.findPublishedNavDatesBetween(fund.getCode(), periodStart, monthEnd);
+    var avgAum = averageAumOverPublishedNavDates(fund, periodStart, navDates);
+    var window = new TransactionCostWindow(periodStart, monthEnd, txnCosts, avgAum, navDates);
+
+    if (txnCosts.signum() == 0) {
+      return window.at(ZERO, List.of());
+    }
+    if (avgAum.signum() <= 0) {
+      log.warn(
+          "Transaction costs without an average AUM to divide by, the rate resolves to zero:"
+              + " fund={}, monthEnd={}, fees={}",
+          fund.getCode(),
+          monthEnd,
+          txnCosts);
+      return window.at(ZERO, List.of(TRANSACTION_COSTS_WITHOUT_AVERAGE_AUM));
+    }
+    return window.annualised();
+  }
+
+  private BigDecimal settlementFeesInTheRegistry(
+      TulevaFund fund, LocalDate periodStart, LocalDate monthEnd) {
+    return transactionExecutionRepository.sumSettlementFeesForFundAndPeriod(
+        fund.getCode(),
+        periodStart.atStartOfDay(ESTONIAN_ZONE).toInstant(),
+        monthEnd.plusDays(1).atStartOfDay(ESTONIAN_ZONE).toInstant());
+  }
+
+  private static LocalDate laterOf(LocalDate one, LocalDate other) {
+    return one.isAfter(other) ? one : other;
+  }
+
+  private BigDecimal averageAumOverPublishedNavDates(
+      TulevaFund fund, LocalDate periodStart, List<LocalDate> navDates) {
+    if (navDates.isEmpty()) {
+      return ZERO;
+    }
+    warnWhenNavObservationsStartAfterThePeriod(fund, periodStart, navDates.getFirst());
+    var total =
+        navDates.stream()
+            .map(date -> fundNavQueryService.findAum(fund.getCode(), date))
+            .reduce(ZERO, BigDecimal::add);
+    return total.divide(BigDecimal.valueOf(navDates.size()), SCALE, HALF_UP);
+  }
+
+  private static void warnWhenNavObservationsStartAfterThePeriod(
+      TulevaFund fund, LocalDate periodStart, LocalDate firstNavDate) {
+    if (YearMonth.from(firstNavDate).isAfter(YearMonth.from(periodStart))) {
+      log.warn(
+          "Average NAV estimated from the months that carry a published NAV, transaction cost rate"
+              + " is approximate: fund={}, periodStart={}, firstPublishedNavDate={}",
+          fund.getCode(),
+          periodStart,
+          firstNavDate);
+    }
+  }
+
+  record ManagementFee(BigDecimal rate, @Nullable Long rateId) {}
+
+  record DepotFee(
+      BigDecimal rate,
+      boolean chargedToFund,
+      @Nullable LocalDate tierAnchorDate,
+      @Nullable BigDecimal tierBasis) {}
+
+  record TransactionCost(
+      BigDecimal rate,
+      LocalDate windowStart,
+      LocalDate windowEnd,
+      BigDecimal fees,
+      BigDecimal averageAum,
+      List<LocalDate> navDates,
+      List<OcfGap> gaps) {}
+}

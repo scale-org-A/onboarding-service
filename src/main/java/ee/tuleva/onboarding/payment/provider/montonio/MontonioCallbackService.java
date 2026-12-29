@@ -1,0 +1,116 @@
+package ee.tuleva.onboarding.payment.provider.montonio;
+
+import static ee.tuleva.onboarding.currency.Currency.EUR;
+import static java.util.Objects.requireNonNull;
+
+import com.nimbusds.jose.JWSObject;
+import ee.tuleva.onboarding.payment.Payment;
+import ee.tuleva.onboarding.payment.PaymentRepository;
+import ee.tuleva.onboarding.payment.event.PaymentCreatedEvent;
+import ee.tuleva.onboarding.payment.provider.PaymentReference;
+import ee.tuleva.onboarding.user.User;
+import ee.tuleva.onboarding.user.UserService;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class MontonioCallbackService {
+
+  private final UserService userService;
+  private final PaymentRepository paymentRepository;
+  private final JsonMapper objectMapper;
+  private final ApplicationEventPublisher eventPublisher;
+  private final MontonioTokenParser tokenParser;
+
+  public Optional<Payment> processToken(String serializedToken) {
+    JWSObject token = tokenParser.parseSerialized(serializedToken);
+    tokenParser.verifyToken(token);
+
+    Map<String, Object> json = token.getPayload().toJSONObject();
+    String serializedInternalReference =
+        requireNonNull(json.get("merchantReference"), "Missing merchantReference in token")
+            .toString();
+    BigDecimal amount =
+        new BigDecimal(
+            requireNonNull(json.get("grandTotal"), "Missing grandTotal in token").toString());
+
+    PaymentReference internalReference = getInternalReference(serializedInternalReference);
+
+    if (!isPaymentFinalized(token)) {
+      return Optional.empty();
+    }
+
+    Optional<Payment> existingPayment =
+        paymentRepository.findByInternalReference(internalReference.getUuid());
+
+    if (existingPayment.isPresent()) {
+      log.info(
+          "Payment with internal reference {} already exists, returning existing payment",
+          internalReference.getUuid());
+      return existingPayment;
+    }
+
+    // Anonymous payers only reach the savings fund callback, so a missing code here is a broken
+    // invariant rather than a case to handle.
+    var payerPersonalCode =
+        requireNonNull(
+            internalReference.getPersonalCode(),
+            "Payment without a payer: uuid=" + internalReference.getUuid());
+    User user = userService.findByPersonalCode(payerPersonalCode).orElseThrow();
+
+    Payment paymentToBeSaved =
+        Payment.builder()
+            .amount(amount)
+            .currency(EUR)
+            .internalReference(internalReference.getUuid())
+            .user(user)
+            .recipientPersonalCode(internalReference.getRecipientPersonalCode())
+            .paymentType(internalReference.getPaymentType())
+            .build();
+
+    try {
+      Payment payment = paymentRepository.save(paymentToBeSaved);
+      eventPublisher.publishEvent(
+          new PaymentCreatedEvent(this, user, payment, internalReference.getLocale()));
+
+      return Optional.of(payment);
+    } catch (DataIntegrityViolationException e) {
+      // Handle race condition: another thread created the payment between our check and insert
+      log.warn(
+          "Duplicate payment detected for internal reference {}, fetching existing payment",
+          internalReference.getUuid(),
+          e);
+      return paymentRepository
+          .findByInternalReference(internalReference.getUuid())
+          .or(
+              () -> {
+                log.error(
+                    "Payment with internal reference {} should exist but was not found after duplicate key error",
+                    internalReference.getUuid());
+                throw e;
+              });
+    }
+  }
+
+  private boolean isPaymentFinalized(JWSObject token) {
+    Object paymentStatus = token.getPayload().toJSONObject().get("paymentStatus");
+    return requireNonNull(paymentStatus, "Missing paymentStatus in token")
+        .toString()
+        .equalsIgnoreCase("PAID");
+  }
+
+  @SneakyThrows
+  private PaymentReference getInternalReference(String serializedInternalReference) {
+    return objectMapper.readValue(serializedInternalReference, PaymentReference.class);
+  }
+}

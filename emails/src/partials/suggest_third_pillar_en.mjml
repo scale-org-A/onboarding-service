@@ -1,0 +1,18 @@
+<mj-raw>*|IF:thirdPillarActive|*</mj-raw>
+<mj-text>
+  If you are not yet saving your third pillar with us at Tuleva, make sure your third
+  pillar fund fees are <strong>below 0.3% per year</strong>, as low fees give you the best
+  chance of good long-term returns.
+</mj-text>
+<mj-text><strong>See how much you pay in third pillar fees per year:</strong></mj-text>
+<mj-button href="https://pension.tuleva.ee/login?language=en&utm_content=nudge_third_pillar">
+  Review your fees
+</mj-button>
+<mj-raw>*|ELSE:|*</mj-raw>
+<mj-text>
+  It's smart to set up a third pillar as well. For every €100 you put into your third
+  pillar, you get €22 of income tax back in the spring.
+</mj-text>
+<mj-text><strong>Check how much you could save on taxes:</strong></mj-text>
+<mj-button href="https://tuleva.ee/en/third-pillar/?utm_content=nudge_third_pillar">Calculate&nbsp;your&nbsp;tax&nbsp;benefit</mj-button>
+<mj-raw>*|END:IF|*</mj-raw>

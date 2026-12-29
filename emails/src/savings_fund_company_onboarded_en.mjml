@@ -1,0 +1,37 @@
+<mjml>
+  <mj-include path="./partials/head.mjml" />
+  <mj-body background-color="#FFFFFF" width="660px">
+    <mj-include path="./partials/header.mjml" />
+
+    <mj-section padding-top="12px">
+      <mj-column>
+        <mj-text>Hello,&nbsp;*|FNAME|*</mj-text>
+        <mj-text>
+          The Tuleva Additional Investment Fund account for your company *|RECIPIENTNAME|* is now
+          open.
+        </mj-text>
+        <mj-text>
+          You can make your first contribution easily from the company's bank account. You can start
+          with any amount that suits you.
+        </mj-text>
+        <mj-raw>*|IF:recipientAccountId|*</mj-raw>
+        <mj-button href="https://pension.tuleva.ee/savings-fund/payment/company/*|recipientAccountId|*?language=en&utm_content=company_onboarded_payment">Make a contribution</mj-button>
+        <mj-raw>*|ELSE:|*</mj-raw>
+        <mj-button href="https://pension.tuleva.ee/savings-fund/payment/company?language=en&utm_content=company_onboarded_payment">Make a contribution</mj-button>
+        <mj-raw>*|END:IF|*</mj-raw>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./partials/contact_en.mjml" />
+    <mj-section padding="0 24px">
+      <mj-column>
+        <mj-text padding-top="12px">
+          Tõnu Pekk<br />
+          Founder and fund manager at Tuleva
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-include path="./partials/disclaimer_savings_risk_en.mjml" />
+    <mj-include path="./partials/footer_bottom_fund.mjml" />
+  </mj-body>
+</mjml>
